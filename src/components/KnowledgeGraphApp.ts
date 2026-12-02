@@ -796,8 +796,9 @@ export function mountKnowledgeGraph(
               n.hasChildren
                 ? `
                   <g class="disco-svg-toggle" data-toggle-id="${escapeHtml(n.id)}" transform="translate(${toggleX}, ${n.y})">
-                    <circle r="7.5" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2" />
-                    <text x="0" y="3.5" text-anchor="middle" class="disco-svg-plusminus">${n.expanded ? '−' : '+'}</text>
+                    <circle r="14" fill="transparent" />
+                    <circle r="8.5" fill="#ffffff" stroke="#64748b" stroke-width="1.3" />
+                    <text x="0" y="3.8" text-anchor="middle" class="disco-svg-plusminus">${n.expanded ? '−' : '+'}</text>
                   </g>
                 `
                 : ''
@@ -881,9 +882,9 @@ export function mountKnowledgeGraph(
   let startPanY = 0;
 
   canvasWrap.addEventListener('pointerdown', ev => {
-    if ((ev.target as HTMLElement).closest('.disco-svg-toggle')) return;
-    dragging = true;
     dragMoved = false;
+    if ((ev.target as Element).closest('.disco-svg-toggle')) return;
+    dragging = true;
     startX = ev.clientX;
     startY = ev.clientY;
     startPanX = panX;
@@ -921,9 +922,10 @@ export function mountKnowledgeGraph(
   }, { passive: false });
 
   svgEl.addEventListener('click', ev => {
-    if (dragMoved) return;
     const toggleEl = (ev.target as Element).closest<SVGGElement>('[data-toggle-id]');
     if (toggleEl?.dataset.toggleId) {
+      ev.stopPropagation();
+      dragMoved = false;
       const id = toggleEl.dataset.toggleId;
       if (id === '__root__') {
         rootExpanded = !rootExpanded;
@@ -933,6 +935,10 @@ export function mountKnowledgeGraph(
         expandedIds.add(id);
       }
       renderTreeSvg();
+      return;
+    }
+    if (dragMoved) {
+      dragMoved = false;
       return;
     }
     const nodeEl = (ev.target as Element).closest<SVGGElement>('[data-entry-key]');
