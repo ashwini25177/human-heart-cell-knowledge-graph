@@ -15,7 +15,7 @@ import {
 } from '../data/harmonizedTaxonomy';
 import type { HeartMarkersPayload } from '../types';
 
-type EntrySource = 'tree' | 'harmonized' | 'curated';
+type EntrySource = 'tree' | 'harmonized' | 'curated' | 'original';
 type SubTab = 'tree' | 'table';
 
 interface DiscoEntry {
@@ -34,6 +34,14 @@ interface DiscoEntry {
   badgeText: string;
 }
 
+interface TreeNodeSpec {
+  id: string;
+  label: string;
+  color: string;
+  entryKey: string;
+  children: TreeNodeSpec[];
+}
+
 interface TreeLayoutNode {
   id: string;
   label: string;
@@ -42,6 +50,7 @@ interface TreeLayoutNode {
   hasChildren: boolean;
   expanded: boolean;
   side: 'center' | 'left' | 'right';
+  depth: number;
   x: number;
   y: number;
   width: number;
@@ -157,6 +166,133 @@ function buildCuratedEntry(rec: CuratedMissingCellType): DiscoEntry {
   };
 }
 
+function buildOriginalEntries(): DiscoEntry[] {
+  const out: DiscoEntry[] = [];
+  for (const rec of HARMONIZED_CELL_TYPES) {
+    const color = COMPARTMENT_COLORS[rec.compartment] ?? '#2563eb';
+    const labels = [...rec.originalLabels, ...(rec.variantSpellings ?? [])];
+    labels.forEach((orig, idx) => {
+      out.push({
+        key: `orig:${rec.index}:${idx}`,
+        source: 'original',
+        label: orig,
+        parentLabel: `${rec.label} (Harmonized #${rec.index})`,
+        color,
+        stageOrCohort: rec.sourceCohorts.join(' · '),
+        policyOrRole: `Original $cell_type → ${rec.label}`,
+        aliases: [rec.label, rec.compartment],
+        markers: rec.markers,
+        summary: `Original source label mapped into Harmonized bin "${rec.label}". ${rec.literatureNote}`,
+        citationIds: rec.citationIds,
+        badgeText: 'Original $cell_type',
+      });
+    });
+  }
+  return out;
+}
+
+/**
+ * Builds the complete DISCO Cell Type Tree unifying:
+ * 1) Audited Day 0 -> Adult developmental hierarchy (36 lineage nodes)
+ * 2) All 48 Harmonized_cell_type_annotation bins
+ * 3) All 99+ logged original $cell_type labels as expandable child leaves under each Harmonized bin
+ * 4) All 20 Day 0 -> Adult curated gap populations
+ */
+function buildFullTreeSpec(): { left: TreeNodeSpec[]; right: TreeNodeSpec[] } {
+  const convertLineage = (n: LineageNode): TreeNodeSpec => ({
+    id: n.id,
+    label: n.label,
+    color: nodeColor(n),
+    entryKey: `tree:${n.id}`,
+    children: (n.children ?? []).map(convertLineage),
+  });
+
+  const lineageRoots = LINEAGE_FOREST.map(convertLineage);
+
+  // Build 48 Harmonized -> Original $cell_type subtrees grouped by compartment
+  const compartmentGroups = new Map<string, TreeNodeSpec[]>();
+  for (const rec of HARMONIZED_CELL_TYPES) {
+    const color = COMPARTMENT_COLORS[rec.compartment] ?? '#2563eb';
+    const origChildren: TreeNodeSpec[] = [...rec.originalLabels, ...(rec.variantSpellings ?? [])].map(
+      (orig, idx) => ({
+        id: `orig-${rec.index}-${idx}`,
+        label: orig,
+        color,
+        entryKey: `orig:${rec.index}:${idx}`,
+        children: [],
+      })
+    );
+    const harmNode: TreeNodeSpec = {
+      id: `harm-${rec.index}`,
+      label: rec.label,
+      color,
+      entryKey: `harm:${rec.index}`,
+      children: origChildren,
+    };
+    const arr = compartmentGroups.get(rec.compartment) ?? [];
+    arr.push(harmNode);
+    compartmentGroups.set(rec.compartment, arr);
+  }
+
+  const harmonizedBranchLeft: TreeNodeSpec = {
+    id: 'branch-harmonized-48',
+    label: '48 Harmonized Bins & 124 $cell_type Labels',
+    color: '#2563eb',
+    entryKey: 'harm:1',
+    children: [...compartmentGroups.entries()].map(([comp, nodes], i) => ({
+      id: `comp-${i}`,
+      label: `${comp} (${nodes.length})`,
+      color: COMPARTMENT_COLORS[comp] ?? '#2563eb',
+      entryKey: nodes[0]?.entryKey ?? 'harm:1',
+      children: nodes,
+    })),
+  };
+
+  const curatedGapBranch: TreeNodeSpec = {
+    id: 'branch-curated-gaps',
+    label: 'Day 0 → Adult Curated Gap States (20)',
+    color: '#0284c7',
+    entryKey: `cur:${CURATED_MISSING_CELL_TYPES[0]?.id ?? ''}`,
+    children: GLOBAL_DEVELOPMENTAL_EPOCHS.map(ep => ({
+      id: `epoch-${ep.id}`,
+      label: `${ep.title} (${ep.window})`,
+      color: ep.accentColor,
+      entryKey: `cur:${CURATED_MISSING_CELL_TYPES.find(c => c.epochId === ep.id)?.id ?? ''}`,
+      children: CURATED_MISSING_CELL_TYPES.filter(c => c.epochId === ep.id).map(c => ({
+        id: `cur-${c.id}`,
+        label: c.label,
+        color: ep.accentColor,
+        entryKey: `cur:${c.id}`,
+        children: [],
+      })),
+    })),
+  };
+
+  const left: TreeNodeSpec[] = [
+    harmonizedBranchLeft,
+    curatedGapBranch,
+    ...lineageRoots.filter(
+      r =>
+        r.id.includes('fertilization') ||
+        r.id.includes('cardiogenic') ||
+        r.id.includes('immune') ||
+        r.id.includes('extracardiac') ||
+        r.id.includes('qc')
+    ),
+  ];
+
+  const right: TreeNodeSpec[] = lineageRoots.filter(
+    r =>
+      !r.id.includes('fertilization') &&
+      !r.id.includes('cardiogenic') &&
+      !r.id.includes('immune') &&
+      !r.id.includes('extracardiac') &&
+      !r.id.includes('qc')
+  );
+
+  return { left, right };
+}
+
 function matchGse106118Level(entry: DiscoEntry, levels: string[]): string | null {
   const haystack = `${entry.label} ${entry.parentLabel} ${entry.aliases.join(' ')}`.toLowerCase();
   const rules: Array<[RegExp, string]> = [
@@ -180,8 +316,12 @@ function matchGse106118Level(entry: DiscoEntry, levels: string[]): string | null
   return null;
 }
 
+/**
+ * Dynamic per-depth tidy layout: computes each depth's X coordinate from the actual
+ * maximum label width at the previous depth so labels NEVER overlap horizontally.
+ */
 function layoutBidirectionalTree(
-  roots: LineageNode[],
+  spec: { left: TreeNodeSpec[]; right: TreeNodeSpec[] },
   expandedIds: Set<string>,
   rootExpanded: boolean
 ): { nodes: TreeLayoutNode[]; links: Array<{ from: TreeLayoutNode; to: TreeLayoutNode; side: 'left' | 'right' }> } {
@@ -190,9 +330,10 @@ function layoutBidirectionalTree(
     label: 'Cell Type',
     color: '#ea580c',
     entryKey: 'tree:node-ventric-cm',
-    hasChildren: roots.length > 0,
+    hasChildren: true,
     expanded: rootExpanded,
     side: 'center',
+    depth: 0,
     x: 0,
     y: 0,
     width: 96,
@@ -200,88 +341,93 @@ function layoutBidirectionalTree(
 
   if (!rootExpanded) return { nodes: [centerNode], links: [] };
 
-  const leftRoots: LineageNode[] = [];
-  const rightRoots: LineageNode[] = [];
-  roots.forEach((r, i) => {
-    if (
-      r.id.includes('fertilization') ||
-      r.id.includes('cardiogenic') ||
-      r.id.includes('immune') ||
-      r.id.includes('extracardiac') ||
-      r.id.includes('qc') ||
-      i < 2
-    ) {
-      leftRoots.push(r);
-    } else {
-      rightRoots.push(r);
-    }
-  });
-
-  const rowGap = 32;
-  const colStep = 345;
+  const rowGap = 30;
+  const depthGap = 72;
   const allNodes: TreeLayoutNode[] = [centerNode];
   const links: Array<{ from: TreeLayoutNode; to: TreeLayoutNode; side: 'left' | 'right' }> = [];
 
-  const measureLeaves = (node: LineageNode): number => {
-    const children = node.children ?? [];
-    if (children.length === 0 || !expandedIds.has(node.id)) return 1;
-    return children.reduce((sum, c) => sum + measureLeaves(c), 0);
+  const measureLeaves = (node: TreeNodeSpec): number => {
+    if (node.children.length === 0 || !expandedIds.has(node.id)) return 1;
+    return node.children.reduce((sum, c) => sum + measureLeaves(c), 0);
   };
 
-  const placeWing = (wingRoots: LineageNode[], side: 'left' | 'right'): void => {
+  const labelWidthOf = (text: string): number => Math.max(115, text.length * 6.3 + 26);
+
+  const placeWing = (wingRoots: TreeNodeSpec[], side: 'left' | 'right'): void => {
     const totalLeaves = wingRoots.reduce((s, r) => s + measureLeaves(r), 0);
     let cursorY = -((totalLeaves - 1) * rowGap) / 2;
+    const wingNodes: TreeLayoutNode[] = [];
 
-    const placeNode = (node: LineageNode, depth: number, parentLayout: TreeLayoutNode): number => {
-      const children = node.children ?? [];
-      const isExpanded = children.length > 0 && expandedIds.has(node.id);
-      const labelWidth = Math.max(120, node.label.length * 6.3 + 28);
-      const x = side === 'right' ? depth * colStep : -depth * colStep;
+    const placeNode = (node: TreeNodeSpec, depth: number, parentLayout: TreeLayoutNode): number => {
+      const isExpanded = node.children.length > 0 && expandedIds.has(node.id);
+      const width = labelWidthOf(node.label);
 
       if (!isExpanded) {
         const y = cursorY;
         cursorY += rowGap;
-        const layoutNode: TreeLayoutNode = {
+        const ln: TreeLayoutNode = {
           id: node.id,
           label: node.label,
-          color: nodeColor(node),
-          entryKey: `tree:${node.id}`,
-          hasChildren: children.length > 0,
+          color: node.color,
+          entryKey: node.entryKey,
+          hasChildren: node.children.length > 0,
           expanded: false,
           side,
-          x,
+          depth,
+          x: 0,
           y,
-          width: labelWidth,
+          width,
         };
-        allNodes.push(layoutNode);
-        links.push({ from: parentLayout, to: layoutNode, side });
+        wingNodes.push(ln);
+        links.push({ from: parentLayout, to: ln, side });
         return y;
       }
 
-      const layoutNode: TreeLayoutNode = {
+      const ln: TreeLayoutNode = {
         id: node.id,
         label: node.label,
-        color: nodeColor(node),
-        entryKey: `tree:${node.id}`,
-        hasChildren: children.length > 0,
+        color: node.color,
+        entryKey: node.entryKey,
+        hasChildren: node.children.length > 0,
         expanded: true,
         side,
-        x,
+        depth,
+        x: 0,
         y: cursorY,
-        width: labelWidth,
+        width,
       };
-      allNodes.push(layoutNode);
-      links.push({ from: parentLayout, to: layoutNode, side });
-      const childYs = children.map(c => placeNode(c, depth + 1, layoutNode));
-      layoutNode.y = (childYs[0] + childYs[childYs.length - 1]) / 2;
-      return layoutNode.y;
+      wingNodes.push(ln);
+      links.push({ from: parentLayout, to: ln, side });
+      const childYs = node.children.map(c => placeNode(c, depth + 1, ln));
+      ln.y = (childYs[0] + childYs[childYs.length - 1]) / 2;
+      return ln.y;
     };
 
     for (const r of wingRoots) placeNode(r, 1, centerNode);
+
+    // Compute non-overlapping X per depth using actual max width of previous depth
+    const maxWidthAtDepth = new Map<number, number>();
+    maxWidthAtDepth.set(0, centerNode.width / 2);
+    for (const n of wingNodes) {
+      maxWidthAtDepth.set(n.depth, Math.max(maxWidthAtDepth.get(n.depth) ?? 0, n.width));
+    }
+    const xAtDepth = new Map<number, number>();
+    xAtDepth.set(0, 0);
+    const maxDepth = Math.max(0, ...wingNodes.map(n => n.depth));
+    for (let d = 1; d <= maxDepth; d++) {
+      const prevAnchor = xAtDepth.get(d - 1) ?? 0;
+      const prevSpan = maxWidthAtDepth.get(d - 1) ?? 120;
+      const offset = prevSpan + depthGap;
+      xAtDepth.set(d, side === 'right' ? prevAnchor + offset : prevAnchor - offset);
+    }
+    for (const n of wingNodes) {
+      n.x = xAtDepth.get(n.depth) ?? 0;
+    }
+    allNodes.push(...wingNodes);
   };
 
-  placeWing(leftRoots, 'left');
-  placeWing(rightRoots, 'right');
+  placeWing(spec.left, 'left');
+  placeWing(spec.right, 'right');
 
   return { nodes: allNodes, links };
 }
@@ -293,17 +439,32 @@ export function mountKnowledgeGraph(
   const treeEntries = flattenTreeEntries(LINEAGE_FOREST);
   const harmonizedEntries = HARMONIZED_CELL_TYPES.map(buildHarmonizedEntry);
   const curatedEntries = CURATED_MISSING_CELL_TYPES.map(buildCuratedEntry);
-  const allEntries: DiscoEntry[] = [...treeEntries, ...harmonizedEntries, ...curatedEntries];
+  const originalEntries = buildOriginalEntries();
+  const allEntries: DiscoEntry[] = [
+    ...treeEntries,
+    ...harmonizedEntries,
+    ...curatedEntries,
+    ...originalEntries,
+  ];
+  const fullTreeSpec = buildFullTreeSpec();
 
   let selectedKey = 'tree:node-ventric-cm';
   let search = '';
   let rootExpanded = true;
-  const expandedIds = new Set<string>(LINEAGE_FOREST.map(n => n.id));
-  expandedIds.add('root-cardiogenic');
-  expandedIds.add('root-cardiomyocyte');
-  expandedIds.add('root-endothelial');
+  // Default expanded: 48 Harmonized compartments + core lineage roots (click + on any of the 48 to see its $cell_type labels)
+  const expandedIds = new Set<string>([
+    'branch-harmonized-48',
+    'comp-0',
+    'comp-1',
+    'comp-2',
+    'comp-3',
+    'root-cardiogenic',
+    'root-cardiomyocyte',
+    'root-endothelial',
+    'root-epicardial-mural',
+  ]);
 
-  let zoom = 0.68;
+  let zoom = 0.56;
   let panX = 0;
   let panY = 0;
   let hasCentered = false;
@@ -312,13 +473,13 @@ export function mountKnowledgeGraph(
   root.innerHTML = `
     <div class="disco-page">
       <div class="disco-subtabs" role="tablist" aria-label="Cell Type Knowledge Graph views">
-        <button type="button" class="disco-subtab" id="disco-subtab-table" role="tab" aria-selected="false">Reference Cell Type</button>
+        <button type="button" class="disco-subtab" id="disco-subtab-table" role="tab" aria-selected="false">Reference Cell Type (${allEntries.length})</button>
         <button type="button" class="disco-subtab active" id="disco-subtab-tree" role="tab" aria-selected="true">Cell Type Tree</button>
       </div>
 
       <section id="disco-view-tree" class="disco-tree-view">
         <div class="disco-tree-hint-bar">
-          <span class="disco-hint-text">Scroll to zoom &middot; Drag to pan &middot; Click +/- to expand/collapse nodes &middot; Click any label for markers &amp; citations</span>
+          <span class="disco-hint-text">Scroll to zoom &middot; Drag to pan &middot; Click +/- on any of the 48 Harmonized or Lineage nodes to expand all $cell_type labels</span>
           <div class="disco-tree-toolbar">
             <button type="button" class="btn-secondary" id="disco-tree-expand">Expand All</button>
             <button type="button" class="btn-secondary" id="disco-tree-collapse">Collapse Roots</button>
@@ -346,7 +507,7 @@ export function mountKnowledgeGraph(
               type="search"
               id="disco-search"
               class="search-input"
-              placeholder="Search cell type, parent, $cell_type alias, or marker..."
+              placeholder="Search any of 48 Harmonized, 124 $cell_type, or marker..."
               aria-label="Search Reference Cell Type table"
             />
           </div>
@@ -395,7 +556,7 @@ export function mountKnowledgeGraph(
     const rect = canvasWrap.getBoundingClientRect();
     panX = (rect.width || 1100) / 2;
     panY = (rect.height || 660) / 2;
-    zoom = 0.68;
+    zoom = 0.56;
     hasCentered = true;
     applyTransform();
   };
@@ -478,7 +639,7 @@ export function mountKnowledgeGraph(
 
   const renderTreeSvg = (): void => {
     if (!hasCentered) centerCanvas();
-    const { nodes, links } = layoutBidirectionalTree(LINEAGE_FOREST, expandedIds, rootExpanded);
+    const { nodes, links } = layoutBidirectionalTree(fullTreeSpec, expandedIds, rootExpanded);
 
     const linkSvg = links
       .map(({ from, to, side }) => {
@@ -542,7 +703,7 @@ export function mountKnowledgeGraph(
       );
     });
 
-    tableMetaEl.textContent = `Showing ${rows.length} of ${allEntries.length} curated human heart cell types`;
+    tableMetaEl.textContent = `Showing ${rows.length} of ${allEntries.length} records (36 Lineage + 48 Harmonized + 20 Curated + ${originalEntries.length} Original $cell_type)`;
     const activeEntry = allEntries.find(e => e.key === selectedKey) ?? rows[0] ?? allEntries[0];
     if (activeEntry) renderProfileInto(tableProfileEl, activeEntry, false);
 
@@ -632,7 +793,7 @@ export function mountKnowledgeGraph(
     const mx = ev.clientX - rect.left;
     const my = ev.clientY - rect.top;
     const factor = ev.deltaY < 0 ? 1.1 : 0.9;
-    const nextZoom = Math.min(2.4, Math.max(0.35, zoom * factor));
+    const nextZoom = Math.min(2.4, Math.max(0.2, zoom * factor));
     panX = mx - ((mx - panX) / zoom) * nextZoom;
     panY = my - ((my - panY) / zoom) * nextZoom;
     zoom = nextZoom;
@@ -669,15 +830,16 @@ export function mountKnowledgeGraph(
 
   expandAllBtn.addEventListener('click', () => {
     rootExpanded = true;
-    const addAll = (nodes: LineageNode[]) => {
+    const addAll = (nodes: TreeNodeSpec[]) => {
       for (const n of nodes) {
-        if (n.children?.length) {
+        if (n.children.length > 0) {
           expandedIds.add(n.id);
           addAll(n.children);
         }
       }
     };
-    addAll(LINEAGE_FOREST);
+    addAll(fullTreeSpec.left);
+    addAll(fullTreeSpec.right);
     renderTreeSvg();
   });
 
