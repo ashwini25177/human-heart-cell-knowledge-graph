@@ -1,0 +1,59 @@
+cff-version: 1.2.0
+title: "Human Heart Development 3D Single-Cell Atlas (Fertilization to Adult)"
+message: "If you use this software or curated cardiac single-cell reference in your research, please cite this repository and the primary datasets listed in REFERENCES.bib."
+type: software
+abstract: >
+  Interactive 3D WebGL + DISCO-style developmental atlas unifying human heart
+  single-cell transcriptomics, scVelo RNA velocity dynamics (GSE106118, 5W-25W),
+  1.33M-cell Harmony integration (48 Harmonized_cell_type_annotation bins + 124
+  original $cell_type labels), and literature-curated developmental gap bridges
+  spanning fertilization (Day 0) to adulthood.
+keywords:
+  - single-cell RNA-seq
+  - human heart development
+  - RNA velocity
+  - scVelo
+  - Monocle 3
+  - deck.gl
+  - 3D cell atlas
+references:
+  - type: article
+    title: "Single-Cell Transcriptional Landscape of the Developing Human Heart"
+    authors:
+      - family-names: Cui
+        given-names: Yueli
+    journal: "Cell Reports"
+    year: 2019
+    doi: "10.1016/j.celrep.2019.01.079"
+  - type: article
+    title: "A single-cell transcriptome atlas profiles early organogenesis in human embryos"
+    authors:
+      - family-names: Xu
+        given-names: Yichi
+    journal: "Nature Cell Biology"
+    year: 2023
+    doi: "10.1038/s41556-023-01108-w"
+  - type: article
+    title: "A human cell atlas of fetal gene expression"
+    authors:
+      - family-names: Cao
+        given-names: Junyue
+    journal: "Science"
+    year: 2020
+    doi: "10.1126/science.aba7721"
+  - type: article
+    title: "Transcriptomic profiling of human embryonic brain and early mesoderm development"
+    authors:
+      - family-names: Zeng
+        given-names: Baoqi
+    journal: "Cell Stem Cell"
+    year: 2023
+    doi: "10.1016/j.stem.2023.05.005"
+  - type: article
+    title: "Single-cell transcriptomics reveals cell-type-specific diversification in human heart failure"
+    authors:
+      - family-names: Koenig
+        given-names: Andrew L.
+    journal: "Nature Cardiovascular Research"
+    year: 2022
+    doi: "10.1038/s44161-022-00028-6"
