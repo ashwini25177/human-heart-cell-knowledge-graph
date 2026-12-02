@@ -82,7 +82,7 @@ function nodeColor(node: LineageNode): string {
   if (sys.includes('day 0') || sys.includes('early mesoderm')) return '#d97706';
   if (sys.includes('cardiomyocyte') || sys.includes('conduction')) return '#16a34a';
   if (sys.includes('endothelial') || sys.includes('endocard')) return '#ea580c';
-  if (sys.includes('epicard') || sys.includes('mural') || sys.includes('fibroblast')) return '#dc2626';
+  if (sys.includes('epicard') || sys.includes('mural') || sys.includes('fibroblast')) return '#0d9488';
   if (sys.includes('neural crest')) return '#7c3aed';
   if (sys.includes('immune') || sys.includes('hemato')) return '#db2777';
   return '#ea580c';
@@ -191,104 +191,227 @@ function buildOriginalEntries(): DiscoEntry[] {
   return out;
 }
 
+function harmChildren(label: string, fallbackColor: string): TreeNodeSpec[] {
+  const rec = HARMONIZED_CELL_TYPES.find(
+    h => h.label.toLowerCase() === label.toLowerCase()
+  );
+  if (!rec) return [];
+  const color = COMPARTMENT_COLORS[rec.compartment] ?? fallbackColor;
+  return [...rec.originalLabels, ...(rec.variantSpellings ?? [])].map((orig, idx) => ({
+    id: `orig-${rec.index}-${idx}`,
+    label: orig,
+    color,
+    entryKey: `orig:${rec.index}:${idx}`,
+    children: [],
+  }));
+}
+
+function harmNode(
+  shortLabel: string,
+  harmonizedLabel: string,
+  color: string,
+  extraChildren: TreeNodeSpec[] = []
+): TreeNodeSpec {
+  const rec = HARMONIZED_CELL_TYPES.find(
+    h => h.label.toLowerCase() === harmonizedLabel.toLowerCase()
+  );
+  const entryKey = rec ? `harm:${rec.index}` : 'tree:node-ventric-cm';
+  const id = rec ? `harm-${rec.index}` : `n-${shortLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  return {
+    id,
+    label: shortLabel,
+    color,
+    entryKey,
+    children: [...extraChildren, ...(rec ? harmChildren(harmonizedLabel, color) : [])],
+  };
+}
+
 /**
- * Builds the complete DISCO Cell Type Tree unifying:
- * 1) Audited Day 0 -> Adult developmental hierarchy (36 lineage nodes)
- * 2) All 48 Harmonized_cell_type_annotation bins
- * 3) All 99+ logged original $cell_type labels as expandable child leaves under each Harmonized bin
- * 4) All 20 Day 0 -> Adult curated gap populations
+ * Crisp, shallow 3-4 level biological Human Heart Development tree in DISCO style:
+ * Short, clean labels on every node; markers, aliases & citations in the click drawer & table.
  */
-function buildFullTreeSpec(): { left: TreeNodeSpec[]; right: TreeNodeSpec[] } {
-  const convertLineage = (n: LineageNode): TreeNodeSpec => ({
-    id: n.id,
-    label: n.label,
-    color: nodeColor(n),
-    entryKey: `tree:${n.id}`,
-    children: (n.children ?? []).map(convertLineage),
-  });
-
-  const lineageRoots = LINEAGE_FOREST.map(convertLineage);
-
-  // Build 48 Harmonized -> Original $cell_type subtrees grouped by compartment
-  const compartmentGroups = new Map<string, TreeNodeSpec[]>();
-  for (const rec of HARMONIZED_CELL_TYPES) {
-    const color = COMPARTMENT_COLORS[rec.compartment] ?? '#2563eb';
-    const origChildren: TreeNodeSpec[] = [...rec.originalLabels, ...(rec.variantSpellings ?? [])].map(
-      (orig, idx) => ({
-        id: `orig-${rec.index}-${idx}`,
-        label: orig,
-        color,
-        entryKey: `orig:${rec.index}:${idx}`,
-        children: [],
-      })
-    );
-    const harmNode: TreeNodeSpec = {
-      id: `harm-${rec.index}`,
-      label: rec.label,
-      color,
-      entryKey: `harm:${rec.index}`,
-      children: origChildren,
-    };
-    const arr = compartmentGroups.get(rec.compartment) ?? [];
-    arr.push(harmNode);
-    compartmentGroups.set(rec.compartment, arr);
-  }
-
-  const harmonizedBranchLeft: TreeNodeSpec = {
-    id: 'branch-harmonized-48',
-    label: '48 Harmonized Bins & 124 $cell_type Labels',
-    color: '#2563eb',
-    entryKey: 'harm:1',
-    children: [...compartmentGroups.entries()].map(([comp, nodes], i) => ({
-      id: `comp-${i}`,
-      label: `${comp} (${nodes.length})`,
-      color: COMPARTMENT_COLORS[comp] ?? '#2563eb',
-      entryKey: nodes[0]?.entryKey ?? 'harm:1',
-      children: nodes,
-    })),
-  };
-
-  const curatedGapBranch: TreeNodeSpec = {
-    id: 'branch-curated-gaps',
-    label: 'Day 0 → Adult Curated Gap States (20)',
-    color: '#0284c7',
-    entryKey: `cur:${CURATED_MISSING_CELL_TYPES[0]?.id ?? ''}`,
-    children: GLOBAL_DEVELOPMENTAL_EPOCHS.map(ep => ({
-      id: `epoch-${ep.id}`,
-      label: `${ep.title} (${ep.window})`,
-      color: ep.accentColor,
-      entryKey: `cur:${CURATED_MISSING_CELL_TYPES.find(c => c.epochId === ep.id)?.id ?? ''}`,
-      children: CURATED_MISSING_CELL_TYPES.filter(c => c.epochId === ep.id).map(c => ({
-        id: `cur-${c.id}`,
-        label: c.label,
-        color: ep.accentColor,
-        entryKey: `cur:${c.id}`,
-        children: [],
-      })),
-    })),
-  };
+function buildBiologicalTreeSpec(): { left: TreeNodeSpec[]; right: TreeNodeSpec[] } {
+  const amber = '#d97706';
+  const green = '#16a34a';
+  const coral = '#ea580c';
+  const teal = '#0d9488';
+  const purple = '#7c3aed';
+  const pink = '#db2777';
+  const indigo = '#6366f1';
+  const slate = '#64748b';
 
   const left: TreeNodeSpec[] = [
-    harmonizedBranchLeft,
-    curatedGapBranch,
-    ...lineageRoots.filter(
-      r =>
-        r.id.includes('fertilization') ||
-        r.id.includes('cardiogenic') ||
-        r.id.includes('immune') ||
-        r.id.includes('extracardiac') ||
-        r.id.includes('qc')
-    ),
+    {
+      id: 'bio-embryo',
+      label: 'Pre-Implantation & Gastrula',
+      color: amber,
+      entryKey: 'tree:root-fertilization',
+      children: [
+        { id: 'bio-zygote', label: 'Zygote & Morula (E1–E4)', color: amber, entryKey: 'tree:node-preimplant-morula', children: [] },
+        { id: 'bio-epiblast', label: 'Epiblast vs Hypoblast / TE (E5–E7)', color: amber, entryKey: 'tree:node-preimplant-epi-pre', children: [] },
+        { id: 'bio-cs7', label: 'CS7 Primitive Streak & Nascent Mesoderm', color: amber, entryKey: 'tree:node-cs7-gastrula', children: [] },
+      ],
+    },
+    {
+      id: 'bio-cardiogenic',
+      label: 'Cardiogenic Mesoderm',
+      color: amber,
+      entryKey: 'tree:root-cardiogenic',
+      children: [
+        harmNode('Pro-mesoderm (ProMeso)', 'Pro-mesoderm (ProMeso)', amber),
+        harmNode('Lateral plate mesoderm (LPM)', 'Lateral plate mesoderm (LPM)', amber),
+        harmNode('First Heart Field (FHF)', 'Cardiomyocyte', amber, [
+          { id: 'bio-fhf-node', label: 'Cardiac Crescent (TBX5+ HCN4+)', color: amber, entryKey: 'tree:node-fhf', children: [] },
+        ]),
+        harmNode('Second Heart Field (SHF)', 'Second heart field (SHF)', amber, [
+          { id: 'bio-shf-a', label: 'Anterior SHF (OFT / RV)', color: amber, entryKey: 'tree:node-shf', children: [] },
+          { id: 'bio-shf-p', label: 'Posterior SHF (Atria / SAN)', color: amber, entryKey: 'tree:node-shf', children: [] },
+        ]),
+        harmNode('Pharyngeal mesoderm', 'Pharyngeal mesoderm', amber),
+      ],
+    },
+    {
+      id: 'bio-immune',
+      label: 'Hematopoietic & Immune',
+      color: pink,
+      entryKey: 'tree:root-immune',
+      children: [
+        {
+          id: 'bio-macrophage',
+          label: 'Cardiac Macrophage',
+          color: pink,
+          entryKey: 'tree:node-tlf-mac',
+          children: [
+            { id: 'bio-tlf', label: 'TLF+ Resident Macrophage', color: pink, entryKey: 'tree:node-tlf-mac', children: [] },
+            { id: 'bio-ccr2', label: 'CCR2+ Monocyte-Derived Macrophage', color: pink, entryKey: 'tree:node-ccr2-mac', children: [] },
+            { id: 'bio-apc', label: 'Antigen-Presenting Macrophage & cDC', color: pink, entryKey: 'tree:node-ccr2-mac', children: [] },
+          ],
+        },
+        harmNode('Myeloid', 'Myeloid', pink),
+        harmNode('Lymphoid', 'Lymphoid', pink, [
+          { id: 'bio-nk', label: 'NK / CD8+ T / B / Plasma', color: pink, entryKey: 'tree:node-lymphoid', children: [] },
+        ]),
+        harmNode('Mast cell', 'Mast cell', pink, [
+          { id: 'bio-mast-dup', label: 'Mast (duplicate bin)', color: pink, entryKey: 'harm:30', children: [] },
+        ]),
+        harmNode('Immune / Immune Cell', 'Immune', pink, [
+          { id: 'bio-imm-dup', label: 'Immune Cell (duplicate bin)', color: pink, entryKey: 'harm:24', children: [] },
+        ]),
+        harmNode('Megakaryocytes', 'Megakaryocytes', pink),
+        harmNode('Erythroid & Blood', 'Erythroid', pink, [
+          { id: 'bio-blood', label: 'Blood (mixed hematopoietic)', color: pink, entryKey: 'harm:5', children: [] },
+        ]),
+      ],
+    },
+    {
+      id: 'bio-extracardiac',
+      label: 'Extracardiac Embryo',
+      color: indigo,
+      entryKey: 'tree:root-extracardiac',
+      children: [
+        harmNode('Paraxial mesoderm / Somite', 'Paraxial mesoderm / Somite', indigo),
+        harmNode('Intermediate mesoderm', 'Intermediate mesoderm', indigo),
+        harmNode('Limb bud mesoderm', 'Limb bud mesoderm', indigo),
+        harmNode('Myoblast / Muscle progenitor', 'Myoblast / Muscle progenitor', indigo),
+        harmNode('Chondroblast', 'Chondroblast', indigo),
+        harmNode('Osteoblast', 'Osteoblast', indigo),
+        harmNode('Endoderm / Gut & Hepatic', 'Endoderm / Gut', indigo, [
+          harmNode('Hepatic stellate cell', 'Hepatic stellate cell', indigo),
+        ]),
+        harmNode('Notochord', 'Notochord', indigo),
+        harmNode('NMP (Non-Cardiogenic)', 'Neuromesodermal progenitor (NMP)', indigo),
+        harmNode('Epithelium', 'Epithelium', indigo),
+      ],
+    },
+    {
+      id: 'bio-qc',
+      label: 'QC & Descartes Flags',
+      color: slate,
+      entryKey: 'tree:root-qc',
+      children: [
+        harmNode('Cycling cells', 'Cycling cells', slate),
+        harmNode('CLC_IL5RA positive cells', 'CLC_IL5RA positive cells', slate),
+        harmNode('ELF3_AGBL2 positive cells', 'ELF3_AGBL2 positive cells', slate),
+        harmNode('SATB2_LRRC7 positive cells', 'SATB2_LRRC7 positive cells', slate),
+        { id: 'bio-qc-amb', label: 'Ambient / Dissociation Stress QC', color: slate, entryKey: 'tree:root-qc', children: [] },
+      ],
+    },
   ];
 
-  const right: TreeNodeSpec[] = lineageRoots.filter(
-    r =>
-      !r.id.includes('fertilization') &&
-      !r.id.includes('cardiogenic') &&
-      !r.id.includes('immune') &&
-      !r.id.includes('extracardiac') &&
-      !r.id.includes('qc')
-  );
+  const right: TreeNodeSpec[] = [
+    {
+      id: 'bio-cm',
+      label: 'Cardiomyocyte & Conduction',
+      color: green,
+      entryKey: 'tree:root-cardiomyocyte',
+      children: [
+        { id: 'bio-cycling-cm', label: 'Early Embryonic & Cycling CM', color: green, entryKey: 'tree:node-early-cm', children: [] },
+        harmNode('Cardiomyocyte (Pan-CM)', 'Cardiomyocyte', green),
+        harmNode('Atrial Cardiomyocyte', 'Atrial Cardiomyocyte', green),
+        harmNode('Ventricular Cardiomyocyte', 'Ventricular Cardiomyocyte', green, [
+          { id: 'bio-trab', label: 'Trabecular Ventricular CM', color: green, entryKey: 'tree:node-ventric-cm', children: [] },
+          { id: 'bio-comp', label: 'Compact Ventricular CM', color: green, entryKey: 'tree:node-ventric-cm', children: [] },
+          { id: 'bio-postnatal', label: 'Postnatal / Adult Maturing CM', color: green, entryKey: 'tree:node-postnatal-cm', children: [] },
+          { id: 'bio-adult-dcm', label: 'Adult / Hypertrophic Remodeled CM', color: green, entryKey: 'tree:node-adult-dcm-cm', children: [] },
+        ]),
+        harmNode('Sinoatrial node (SAN)', 'Sinoatrial node (SAN)', green, [
+          { id: 'bio-san-head', label: 'SAN Pacemaker Head & Tail', color: green, entryKey: 'tree:node-conduction', children: [] },
+          { id: 'bio-purk', label: 'His-Purkinje Conduction', color: green, entryKey: 'tree:node-conduction', children: [] },
+        ]),
+        harmNode('Atrioventricular canal', 'Atrioventricular canal', green),
+      ],
+    },
+    {
+      id: 'bio-endo',
+      label: 'Endocardial & Endothelial',
+      color: coral,
+      entryKey: 'tree:root-endothelial',
+      children: [
+        harmNode('Endocardium', 'Endocardium', coral),
+        harmNode('Endocardial-derived cell', 'Endocardial-derived cell', coral, [
+          { id: 'bio-vic', label: 'Valvular Interstitial Cell (VIC)', color: coral, entryKey: 'tree:node-endomt-vic', children: [] },
+        ]),
+        harmNode('Arterial endothelium', 'Arterial endothelium', coral),
+        harmNode('Endothelial cell', 'Endothelial cell', coral, [
+          { id: 'bio-cap-ec', label: 'Coronary Capillary & Venous EC', color: coral, entryKey: 'tree:node-coronary-ec', children: [] },
+          { id: 'bio-lymph-ec', label: 'Cardiac Lymphatic EC', color: coral, entryKey: 'tree:node-lymphatic-ec', children: [] },
+        ]),
+      ],
+    },
+    {
+      id: 'bio-epi-stromal',
+      label: 'Epicardial, Fibroblast & Mural',
+      color: teal,
+      entryKey: 'tree:root-epicardial-mural',
+      children: [
+        harmNode('Epicardium', 'Epicardium', teal, [
+          harmNode('Mesothelial cell', 'Mesothelial cell', teal),
+        ]),
+        harmNode('Epicardial-derived cell', 'Epicardial-derived cell', teal),
+        harmNode('Fibroblast', 'Fibroblast', teal, [
+          harmNode('Stromal cell', 'Stromal cell', teal),
+          harmNode('Mesenchyme', 'Mesenchyme', teal),
+          { id: 'bio-pi16', label: 'Adventitial PI16+ Fibroblast', color: teal, entryKey: 'tree:node-cardiac-fb', children: [] },
+        ]),
+        harmNode('Pericyte', 'Pericyte', teal),
+        harmNode('Smooth muscle cell', 'Smooth muscle cell', teal),
+        harmNode('Mural cell', 'Mural cell', teal),
+        harmNode('Epicardial fat cell', 'Epicardial fat cell', teal, [
+          harmNode('Adipocyte', 'Adipocyte', teal),
+        ]),
+      ],
+    },
+    {
+      id: 'bio-nc',
+      label: 'Cardiac Neural Crest',
+      color: purple,
+      entryKey: 'tree:root-neural-crest',
+      children: [
+        { id: 'bio-schwann', label: 'Schwann Cell Precursor & Glia', color: purple, entryKey: 'tree:node-schwann', children: [] },
+        { id: 'bio-neuron', label: 'Intrinsic Cardiac Neuron & Chromaffin', color: purple, entryKey: 'tree:node-autonomic-neuron', children: [] },
+      ],
+    },
+  ];
 
   return { left, right };
 }
@@ -316,10 +439,6 @@ function matchGse106118Level(entry: DiscoEntry, levels: string[]): string | null
   return null;
 }
 
-/**
- * Dynamic per-depth tidy layout: computes each depth's X coordinate from the actual
- * maximum label width at the previous depth so labels NEVER overlap horizontally.
- */
 function layoutBidirectionalTree(
   spec: { left: TreeNodeSpec[]; right: TreeNodeSpec[] },
   expandedIds: Set<string>,
@@ -341,8 +460,8 @@ function layoutBidirectionalTree(
 
   if (!rootExpanded) return { nodes: [centerNode], links: [] };
 
-  const rowGap = 30;
-  const depthGap = 72;
+  const rowGap = 28;
+  const depthGap = 64;
   const allNodes: TreeLayoutNode[] = [centerNode];
   const links: Array<{ from: TreeLayoutNode; to: TreeLayoutNode; side: 'left' | 'right' }> = [];
 
@@ -351,7 +470,7 @@ function layoutBidirectionalTree(
     return node.children.reduce((sum, c) => sum + measureLeaves(c), 0);
   };
 
-  const labelWidthOf = (text: string): number => Math.max(115, text.length * 6.3 + 26);
+  const labelWidthOf = (text: string): number => Math.max(110, text.length * 6.2 + 24);
 
   const placeWing = (wingRoots: TreeNodeSpec[], side: 'left' | 'right'): void => {
     const totalLeaves = wingRoots.reduce((s, r) => s + measureLeaves(r), 0);
@@ -405,7 +524,6 @@ function layoutBidirectionalTree(
 
     for (const r of wingRoots) placeNode(r, 1, centerNode);
 
-    // Compute non-overlapping X per depth using actual max width of previous depth
     const maxWidthAtDepth = new Map<number, number>();
     maxWidthAtDepth.set(0, centerNode.width / 2);
     for (const n of wingNodes) {
@@ -416,7 +534,7 @@ function layoutBidirectionalTree(
     const maxDepth = Math.max(0, ...wingNodes.map(n => n.depth));
     for (let d = 1; d <= maxDepth; d++) {
       const prevAnchor = xAtDepth.get(d - 1) ?? 0;
-      const prevSpan = maxWidthAtDepth.get(d - 1) ?? 120;
+      const prevSpan = maxWidthAtDepth.get(d - 1) ?? 110;
       const offset = prevSpan + depthGap;
       xAtDepth.set(d, side === 'right' ? prevAnchor + offset : prevAnchor - offset);
     }
@@ -446,25 +564,27 @@ export function mountKnowledgeGraph(
     ...curatedEntries,
     ...originalEntries,
   ];
-  const fullTreeSpec = buildFullTreeSpec();
+  const bioTreeSpec = buildBiologicalTreeSpec();
 
   let selectedKey = 'tree:node-ventric-cm';
   let search = '';
   let rootExpanded = true;
-  // Default expanded: 48 Harmonized compartments + core lineage roots (click + on any of the 48 to see its $cell_type labels)
+
+  // Clean 2-level default view: all 9 biological roots expanded to show crisp cell types;
+  // click + on any cell type to reveal developmental subtypes & original $cell_type labels.
   const expandedIds = new Set<string>([
-    'branch-harmonized-48',
-    'comp-0',
-    'comp-1',
-    'comp-2',
-    'comp-3',
-    'root-cardiogenic',
-    'root-cardiomyocyte',
-    'root-endothelial',
-    'root-epicardial-mural',
+    'bio-embryo',
+    'bio-cardiogenic',
+    'bio-immune',
+    'bio-extracardiac',
+    'bio-qc',
+    'bio-cm',
+    'bio-endo',
+    'bio-epi-stromal',
+    'bio-nc',
   ]);
 
-  let zoom = 0.56;
+  let zoom = 0.68;
   let panX = 0;
   let panY = 0;
   let hasCentered = false;
@@ -479,7 +599,7 @@ export function mountKnowledgeGraph(
 
       <section id="disco-view-tree" class="disco-tree-view">
         <div class="disco-tree-hint-bar">
-          <span class="disco-hint-text">Scroll to zoom &middot; Drag to pan &middot; Click +/- on any of the 48 Harmonized or Lineage nodes to expand all $cell_type labels</span>
+          <span class="disco-hint-text">Scroll to zoom &middot; Drag to pan &middot; Click +/- to expand subtypes &amp; $cell_type labels &middot; Click any label for markers &amp; citations</span>
           <div class="disco-tree-toolbar">
             <button type="button" class="btn-secondary" id="disco-tree-expand">Expand All</button>
             <button type="button" class="btn-secondary" id="disco-tree-collapse">Collapse Roots</button>
@@ -507,7 +627,7 @@ export function mountKnowledgeGraph(
               type="search"
               id="disco-search"
               class="search-input"
-              placeholder="Search any of 48 Harmonized, 124 $cell_type, or marker..."
+              placeholder="Search cell type, parent, $cell_type alias, or marker..."
               aria-label="Search Reference Cell Type table"
             />
           </div>
@@ -556,7 +676,7 @@ export function mountKnowledgeGraph(
     const rect = canvasWrap.getBoundingClientRect();
     panX = (rect.width || 1100) / 2;
     panY = (rect.height || 660) / 2;
-    zoom = 0.56;
+    zoom = 0.68;
     hasCentered = true;
     applyTransform();
   };
@@ -639,7 +759,7 @@ export function mountKnowledgeGraph(
 
   const renderTreeSvg = (): void => {
     if (!hasCentered) centerCanvas();
-    const { nodes, links } = layoutBidirectionalTree(fullTreeSpec, expandedIds, rootExpanded);
+    const { nodes, links } = layoutBidirectionalTree(bioTreeSpec, expandedIds, rootExpanded);
 
     const linkSvg = links
       .map(({ from, to, side }) => {
@@ -838,8 +958,8 @@ export function mountKnowledgeGraph(
         }
       }
     };
-    addAll(fullTreeSpec.left);
-    addAll(fullTreeSpec.right);
+    addAll(bioTreeSpec.left);
+    addAll(bioTreeSpec.right);
     renderTreeSvg();
   });
 
