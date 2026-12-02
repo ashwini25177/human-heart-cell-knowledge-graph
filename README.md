@@ -1,4 +1,4 @@
-# Human Heart Development — Cell Type Knowledge Graph
+# Human Heart Development-Cell Type Knowledge Graph
 
 Interactive, literature-audited **Cell Type Knowledge Graph** for human heart development from **Day 0 Fertilization to Adult**, inspired by DISCO (`/cell_type`).
 
